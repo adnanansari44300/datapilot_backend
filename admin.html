@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DataPilot — Leads</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body{font-family:-apple-system,Segoe UI,Inter,sans-serif; background:#F7F8FA; color:#0B1220; margin:0; padding:32px;}
+  h1{font-size:20px; margin-bottom:4px;}
+  p.sub{color:#64748B; font-size:13px; margin-bottom:24px;}
+  .key-bar{display:flex; gap:8px; margin-bottom:24px; max-width:420px;}
+  .key-bar input{flex:1; padding:9px 12px; border:1px solid #E4E8EE; border-radius:8px; font-size:13px;}
+  .key-bar button{padding:9px 16px; border:none; background:#2554EB; color:#fff; border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;}
+  table{width:100%; border-collapse:collapse; background:#fff; border:1px solid #E4E8EE; border-radius:10px; overflow:hidden; font-size:13px;}
+  th,td{text-align:left; padding:10px 12px; border-bottom:1px solid #E4E8EE; vertical-align:top;}
+  th{background:#F1F4F9; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#64748B;}
+  tr:last-child td{border-bottom:none;}
+  .status{font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:#E9EEFD; color:#2554EB; text-transform:capitalize;}
+  select.status-select{font-size:12px; padding:4px 6px; border-radius:6px; border:1px solid #E4E8EE;}
+  .empty, .error{color:#64748B; font-size:13px; padding:20px;}
+  .error{color:#B91C1C;}
+  a.file-link{color:#2554EB; font-weight:600;}
+</style>
+</head>
+<body>
+  <h1>Project leads</h1>
+  <p class="sub">Submissions from the DataPilot landing page form.</p>
+
+  <div class="key-bar">
+    <input id="adminKey" type="password" placeholder="Admin key">
+    <button onclick="loadLeads()">Load</button>
+  </div>
+
+  <div id="output"><p class="empty">Enter the admin key and click Load.</p></div>
+
+  <script>
+    const API_BASE = window.location.origin.replace(/:\d+$/, ':4000'); // adjust if API is hosted elsewhere
+
+    async function loadLeads() {
+      const key = document.getElementById('adminKey').value.trim();
+      const out = document.getElementById('output');
+      out.innerHTML = '<p class="empty">Loading…</p>';
+      try {
+        const res = await fetch(`${API_BASE}/api/leads`, { headers: { 'x-admin-key': key } });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          out.innerHTML = `<p class="error">${body.error || 'Failed to load leads (' + res.status + ')'}</p>`;
+          return;
+        }
+        const leads = await res.json();
+        if (!leads.length) {
+          out.innerHTML = '<p class="empty">No submissions yet.</p>';
+          return;
+        }
+        out.innerHTML = renderTable(leads, key);
+      } catch (e) {
+        out.innerHTML = `<p class="error">Could not reach the API. Is the server running? (${e.message})</p>`;
+      }
+    }
+
+    function renderTable(leads, key) {
+      const rows = leads.map(l => `
+        <tr>
+          <td>${escapeHtml(l.created_at)}</td>
+          <td><strong>${escapeHtml(l.contact_person)}</strong><br><span style="color:#64748B">${escapeHtml(l.company_name || '')}</span></td>
+          <td>${escapeHtml(l.email)}<br>${escapeHtml(l.phone || '')}</td>
+          <td>${escapeHtml(l.project_type || '—')}</td>
+          <td>${escapeHtml(l.budget || '—')}</td>
+          <td style="max-width:260px;">${escapeHtml(l.description || '')}</td>
+          <td>${l.file_original_name ? `<a class="file-link" href="${'#'}" onclick="downloadFile('${l.id}','${key}'); return false;">${escapeHtml(l.file_original_name)}</a>` : '—'}</td>
+          <td>
+            <select class="status-select" onchange="updateStatus('${l.id}', this.value, '${key}')">
+              ${['new','reviewing','quoted','accepted','rejected','delivered'].map(s => `<option value="${s}" ${s === l.status ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </td>
+        </tr>`).join('');
+
+      return `<table>
+        <thead><tr><th>Submitted</th><th>Contact</th><th>Email / Phone</th><th>Type</th><th>Budget</th><th>Description</th><th>File</th><th>Status</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    }
+
+    async function updateStatus(id, status, key) {
+      await fetch(`${API_BASE}/api/leads/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify({ status }),
+      });
+    }
+
+    function downloadFile(id, key) {
+      fetch(`${API_BASE}/api/leads/${id}/file`, { headers: { 'x-admin-key': key } })
+        .then(res => res.blob())
+        .then(blob => {
+          const url = URL.createObjectURL(blob);
+          window.open(url, '_blank');
+        });
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str ?? '';
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
